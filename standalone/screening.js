@@ -26,8 +26,10 @@ export function rejectToken(token, mint, s, now = Date.now()) {
     if (n == null || n < 0 || n > limit) return `${key} failed (${n ?? 'unknown'})`;
   }
   if (number(token.fees) == null || token.fees < s.minTokenFeesSol) return 'Token fees below threshold or unknown';
-  if (s.allowedLaunchpads.length && !s.allowedLaunchpads.includes(token.launchpad)) return 'Launchpad is not allowed';
-  if (s.blockedLaunchpads.includes(token.launchpad)) return 'Launchpad is blocked';
+  const launchpad = String(token.launchpad ?? '').toLowerCase();
+  const inList = list => list.some(l => String(l).toLowerCase() === launchpad);
+  if (s.allowedLaunchpads.length && !inList(s.allowedLaunchpads)) return 'Launchpad is not allowed';
+  if (s.blockedLaunchpads.length && launchpad && inList(s.blockedLaunchpads)) return 'Launchpad is blocked';
   if (number(token.holderCount) == null || token.holderCount < s.minHolders) return 'Insufficient holders';
   if (number(token.mcap) == null || token.mcap < s.minMcap || token.mcap > s.maxMcap) return 'Market cap outside limits';
   if (number(token.organicScore) == null || token.organicScore < s.minOrganic) return 'Organic activity below threshold';

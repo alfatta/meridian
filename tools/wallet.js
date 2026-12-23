@@ -34,6 +34,14 @@ function getJupiterApiKey() {
   return config.jupiter.apiKey || process.env.JUPITER_API_KEY || DEFAULT_JUPITER_API_KEY;
 }
 
+export function verifySwapOrder({ order, tx, wallet, inputMint, outputMint, amount }) {
+  const payer = tx.message.staticAccountKeys?.[0]?.toString();
+  if (payer !== wallet) throw new Error(`Refusing to sign swap: fee payer ${payer} is not the bot wallet`);
+  if (order.inputMint && order.inputMint !== inputMint) throw new Error(`Refusing to sign swap: input mint ${order.inputMint} != ${inputMint}`);
+  if (order.outputMint && order.outputMint !== outputMint) throw new Error(`Refusing to sign swap: output mint ${order.outputMint} != ${outputMint}`);
+  if (order.inAmount != null && String(order.inAmount) !== String(amount)) throw new Error(`Refusing to sign swap: amount ${order.inAmount} != ${amount}`);
+}
+
 function getJupiterReferralParams() {
   const referralAccount = String(config.jupiter.referralAccount || "").trim();
   const referralFee = Number(config.jupiter.referralFeeBps || 0);
@@ -129,6 +137,7 @@ export async function swapToken({
     const jupiterApiKey = getJupiterApiKey();
 
     const orderRes = await fetch(orderUrl, {
+      signal: AbortSignal.timeout(15_000),
       headers: jupiterApiKey ? { "x-api-key": jupiterApiKey } : {},
     });
     if (!orderRes.ok) {
@@ -143,13 +152,17 @@ export async function swapToken({
 
     const { transaction: unsignedTx, requestId } = order;
 
-    // ─── Deserialize and sign ─────────────────────────────────
+    // ─── Deserialize, verify, and sign ────────────────────────
+    // Never sign a transaction that does not match the request: the fee payer
+    // must be this wallet and the quote must be for the requested mints/amount.
     const tx = VersionedTransaction.deserialize(Buffer.from(unsignedTx, "base64"));
+    verifySwapOrder({ order, tx, wallet: wallet.publicKey.toString(), inputMint: input_mint, outputMint: output_mint, amount: amountStr });
     tx.sign([wallet]);
     const signedTx = Buffer.from(tx.serialize()).toString("base64");
 
     // ─── Execute ───────────────────────────────────────────────
     const execRes = await fetch(`${JUPITER_SWAP_V2_API}/execute`, {
+      signal: AbortSignal.timeout(60_000),
       method: "POST",
       headers: {
         "Content-Type": "application/json",

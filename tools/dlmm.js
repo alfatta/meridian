@@ -177,7 +177,7 @@ async function getPoolMetadata(poolAddress) {
   }
 
   try {
-    const res = await fetch(`https://dlmm.datapi.meteora.ag/pools/${key}`);
+    const res = await fetch(`https://dlmm.datapi.meteora.ag/pools/${key}`, { signal: AbortSignal.timeout(15_000) });
     if (!res.ok) {
       throw new Error(`Pool metadata API ${res.status}`);
     }
@@ -749,7 +749,7 @@ export async function getMyPositions({ force = false, silent = false, wallet_add
     try {
       if (!silent) log("positions", "Fetching portfolio via Meteora portfolio API...");
       const portfolioUrl = `https://dlmm.datapi.meteora.ag/portfolio/open?user=${walletAddress}`;
-      const res = await fetch(portfolioUrl);
+      const res = await fetch(portfolioUrl, { signal: AbortSignal.timeout(15_000) });
       if (!res.ok) throw new Error(`Portfolio API ${res.status}: ${await res.text().catch(() => "")}`);
       portfolio = await res.json();
     } catch (error) {
@@ -800,9 +800,12 @@ export async function getMyPositions({ force = false, silent = false, wallet_add
         const ageFromState = tracked?.deployed_at
           ? Math.floor((Date.now() - new Date(tracked.deployed_at).getTime()) / 60000)
           : null;
-        const reportedPnlPct = binData
-            ? parseFloat(config.management.solMode ? (binData.pnlSolPctChange || 0) : (binData.pnlPctChange || 0))
-            : null;
+        // A missing reported value is unknown, not 0% — otherwise stop-loss and
+        // take-profit would evaluate a flat position instead of falling back.
+        const rawPnlPct = binData ? (config.management.solMode ? binData.pnlSolPctChange : binData.pnlPctChange) : null;
+        const reportedPnlPct = rawPnlPct == null || rawPnlPct === "" || !Number.isFinite(Number(rawPnlPct))
+            ? null
+            : Number(rawPnlPct);
         const derivedPnlPct = binData
             ? deriveOpenPnlPct(binData, config.management.solMode)
             : null;
@@ -860,8 +863,8 @@ export async function getMyPositions({ force = false, silent = false, wallet_add
           pnl_true_usd:       binData
             ? Math.round(parseFloat(binData.pnlUsd || 0) * 10000) / 10000
             : null,
-          pnl_pct:            binData
-            ? Math.round(reportedPnlPct * 100) / 100
+          pnl_pct:            (reportedPnlPct ?? derivedPnlPct) != null
+            ? Math.round((reportedPnlPct ?? derivedPnlPct) * 100) / 100
             : null,
           pnl_pct_derived:    derivedPnlPct != null ? Math.round(derivedPnlPct * 100) / 100 : null,
           pnl_pct_diff:       pnlPctDiff != null ? Math.round(pnlPctDiff * 100) / 100 : null,
@@ -1063,6 +1066,18 @@ export async function closePosition({ position_address, reason }) {
       } catch (e) {
         log("close_warn", `Close verification failed (attempt ${attempt + 1}/4): ${e.message}`);
       }
+      // The Meteora portfolio API can lag the chain. A closed position account no
+      // longer exists on-chain; getAccountInfo returns null only in that case
+      // (RPC failures throw), so this never mistakes missing data for a close.
+      try {
+        if (await getConnection().getAccountInfo(positionPubKey) === null) {
+          log("close", `Position account ${position_address.slice(0, 8)} is gone on-chain — close confirmed`);
+          closedConfirmed = true;
+          break;
+        }
+      } catch (e) {
+        log("close_warn", `On-chain close check failed (attempt ${attempt + 1}/4): ${e.message}`);
+      }
       if (attempt < 3) await new Promise((r) => setTimeout(r, 3000));
     }
 
@@ -1109,7 +1124,7 @@ export async function closePosition({ position_address, reason }) {
       try {
         const closedUrl = `https://dlmm.datapi.meteora.ag/positions/${poolAddress}/pnl?user=${wallet.publicKey.toString()}&status=closed&pageSize=50&page=1`;
         for (let attempt = 0; attempt < 6; attempt++) {
-          const res = await fetch(closedUrl);
+          const res = await fetch(closedUrl, { signal: AbortSignal.timeout(15_000) });
           if (res.ok) {
             const data = await res.json();
             const posEntry = (data.positions || []).find(p => p.positionAddress === position_address);
@@ -1172,7 +1187,7 @@ export async function closePosition({ position_address, reason }) {
 
       let exitMarket = {};
       try {
-        const exitDetail = await fetch(`https://pool-discovery-api.datapi.meteora.ag/pools?page_size=1&filter_by=${encodeURIComponent(`pool_address=${poolAddress}`)}&timeframe=${encodeURIComponent(config.screening?.timeframe || "5m")}`).then(r => r.json()).catch(() => null);
+        const exitDetail = await fetch(`https://pool-discovery-api.datapi.meteora.ag/pools?page_size=1&filter_by=${encodeURIComponent(`pool_address=${poolAddress}`)}&timeframe=${encodeURIComponent(config.screening?.timeframe || "5m")}`, { signal: AbortSignal.timeout(15_000) }).then(r => r.json()).catch(() => null);
         const ep = exitDetail?.data?.[0];
         if (ep) {
           exitMarket = {

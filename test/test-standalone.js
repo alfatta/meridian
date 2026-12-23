@@ -14,6 +14,8 @@ import { aggregateTokenAccounts } from "../standalone/balances.js";
 import { rejectToken, rejectPool } from "../standalone/screening.js";
 import { withWalletLock } from "../standalone/transactions.js";
 import { getDeterministicCloseRule, computeBinsBelow } from "../exit-rules.js";
+import { formatCloseMessage } from "../telegram.js";
+import { verifySwapOrder } from "../tools/wallet.js";
 
 const options = {
   walletThreshold: 2,
@@ -272,6 +274,41 @@ console.log("\n[8] deterministic rules");
   let threw = false;
   try { computeBinsBelow(null); } catch { threw = true; }
   check("unknown volatility refuses to deploy", threw);
+}
+
+// ─── Upstream issue regressions ──────────────────────────────────────────────
+{
+  // #112: every runtime finishSignal call must pass the cooldown options.
+  const runtimeSrc = fs.readFileSync(new URL("../standalone/runtime.js", import.meta.url), "utf8");
+  const calls = runtimeSrc.match(/finishSignal\([^\n]*\);/g) ?? [];
+  check("runtime passes options to every finishSignal call", calls.length > 0 && calls.every(c => c.includes("config.standalone")), calls.filter(c => !c.includes("config.standalone")).join(" | "));
+  const sig = { mint: "m" };
+  let threw = false;
+  try { finishSignal({ save() {} }, sig, "x", undefined, 1000); } catch { threw = true; }
+  check("finishSignal without options falls back instead of throwing", !threw && sig.done && sig.cooldownUntil === 1000 + 300_000);
+
+  // Telegram HTML: exit reasons such as "PnL <= -50%" must be escaped.
+  const msg = formatCloseMessage({ pair: "A<B>-SOL", pnlUsd: -1, pnlPct: -2, reason: "Stop loss: PnL -51% <= -50% & falling" });
+  check("close message escapes reason and pair", msg.includes("&lt;= -50% &amp; falling") && msg.includes("A&lt;B&gt;-SOL") && !msg.includes("<="));
+  check("close message without reason omits the line", !formatCloseMessage({ pair: "X", pnlUsd: 1, pnlPct: 1 }).includes("Reason"));
+
+  // #111: swap transactions are verified before signing.
+  const me = "11111111111111111111111111111111";
+  const tx = payer => ({ message: { staticAccountKeys: [{ toString: () => payer }] } });
+  const base = { order: { inputMint: "IN", outputMint: "OUT", inAmount: "100" }, wallet: me, inputMint: "IN", outputMint: "OUT", amount: "100" };
+  const refuses = args => { try { verifySwapOrder(args); return false; } catch { return true; } };
+  check("swap verification accepts a matching order", !refuses({ ...base, tx: tx(me) }));
+  check("swap verification rejects a foreign fee payer", refuses({ ...base, tx: tx("Other") }));
+  check("swap verification rejects a mismatched mint", refuses({ ...base, tx: tx(me), order: { ...base.order, outputMint: "EVIL" } }));
+  check("swap verification rejects a mismatched amount", refuses({ ...base, tx: tx(me), order: { ...base.order, inAmount: "999" } }));
+
+  // No referral fee is charged unless the operator opts in.
+  if (!process.env.JUPITER_REFERRAL_ACCOUNT) check("no default Jupiter referral account", config.jupiter.referralAccount === "" && config.jupiter.referralFeeBps === 0);
+
+  // Rule 5 honours minAgeBeforeYieldCheck instead of a hardcoded 60 minutes.
+  const yieldPos = { pnl_pct: 0, active_bin: 100, upper_bin: 120, lower_bin: 50, fee_per_tvl_24h: 1, age_minutes: 90 };
+  const m = { ...config.management, stopLossPct: -50, takeProfitPct: 1000, minFeePerTvl24h: 7 };
+  check("low-yield rule respects configured minimum age", getDeterministicCloseRule(yieldPos, { ...m, minAgeBeforeYieldCheck: 120 }) === null && getDeterministicCloseRule(yieldPos, { ...m, minAgeBeforeYieldCheck: 60 })?.rule === 5);
 }
 
 console.log(failed === 0 ? "\nALL TESTS PASSED" : `\n${failed} TEST(S) FAILED`);

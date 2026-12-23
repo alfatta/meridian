@@ -179,12 +179,22 @@ export async function notifyDeploy({ pair, amountSol, position, tx, priceRange, 
   );
 }
 
-export async function notifyClose({ pair, pnlUsd, pnlPct }) {
+// Telegram HTML parse mode rejects stray <, >, & — exit reasons contain "<=".
+export function escapeHtml(text) {
+  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+export function formatCloseMessage({ pair, pnlUsd, pnlPct, reason }) {
   const sign = pnlUsd >= 0 ? "+" : "";
-  await sendHTML(
-    `🔒 <b>Closed</b> ${pair}\n` +
-    `PnL: ${sign}$${(pnlUsd ?? 0).toFixed(2)} (${sign}${(pnlPct ?? 0).toFixed(2)}%)`
+  return (
+    `🔒 <b>Closed</b> ${escapeHtml(pair ?? "?")}\n` +
+    `PnL: ${sign}$${(pnlUsd ?? 0).toFixed(2)} (${sign}${(pnlPct ?? 0).toFixed(2)}%)` +
+    (reason ? `\nReason: ${escapeHtml(reason)}` : "")
   );
+}
+
+export async function notifyClose({ pair, pnlUsd, pnlPct, reason }) {
+  await sendHTML(formatCloseMessage({ pair, pnlUsd, pnlPct, reason }));
 }
 
 export async function notifySwap({ inputSymbol, outputSymbol, amountIn, amountOut, tx }) {

@@ -13,6 +13,7 @@ import { config, MIN_SAFE_BINS_BELOW } from "../config.js";
 import { log } from "../logger.js";
 import { repoPath } from "../repo-root.js";
 import { addSmartWallet, removeSmartWallet, listSmartWallets } from "../smart-wallets.js";
+import { envryptEncrypt, getEnvcryptKey, isEncryptedMarker, shouldEncryptEnvKey } from "../envcrypt.js";
 import { sendMessage, sendMenu, editMenu, answerCallbackQuery, setBotCommands, startAdminPolling } from "../telegram.js";
 
 const USER_CONFIG_PATH = repoPath("user-config.json");
@@ -141,11 +142,25 @@ function envValue(key) {
   const m = readEnv().match(new RegExp(`^${key}=(.*)$`, "m"));
   return m ? m[1].trim() : "";
 }
+// .env may be envrypt-managed: a "# encrypted" line marks the next value as
+// encrypted, and loadEnv() decrypts it on boot. Writing plaintext under that
+// marker would turn the value into garbage after restart (e.g. a broken
+// WALLET_PRIVATE_KEY), so marked values are re-encrypted with the same key.
 function writeEnvValue(key, value) {
   const lines = readEnv().split("\n");
   const idx = lines.findIndex(l => l.startsWith(`${key}=`));
-  const entry = `${key}=${value}`;
+  const marked = idx > 0 && isEncryptedMarker(lines[idx - 1]);
+  const fileUsesEnvrypt = lines.some(isEncryptedMarker);
+  const encrypt = marked || (idx < 0 && fileUsesEnvrypt && shouldEncryptEnvKey(key));
+  let stored = value;
+  if (encrypt) {
+    const envKey = getEnvcryptKey();
+    if (!envKey) throw new Error(`${key} is envrypt-encrypted in .env but no envrypt key is available`);
+    stored = envryptEncrypt(value, envKey);
+  }
+  const entry = `${key}=${stored}`;
   if (idx >= 0) lines[idx] = entry;
+  else if (encrypt) lines.push("# encrypted", entry);
   else lines.push(entry);
   fs.writeFileSync(ENV_PATH, lines.join("\n"), { mode: 0o600 });
 }
