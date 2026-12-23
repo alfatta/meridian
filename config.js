@@ -162,14 +162,12 @@ export const config = {
   },
 
   jupiter: {
-    // Internal Jupiter Ultra settings; override by env only, do not expose in user-config.
+    // Jupiter Ultra settings (env only). No referral fee is charged unless the
+    // operator opts in: upstream defaulted every swap to a 50 bps referral fee
+    // paid to a hardcoded third-party account.
     apiKey: process.env.JUPITER_API_KEY ?? "",
-    referralAccount:
-      process.env.JUPITER_REFERRAL_ACCOUNT ??
-      "9MzhDUnq3KxecyPzvhguQMMPbooXQ3VAoCMPDnoijwey",
-    referralFeeBps: Number(
-      process.env.JUPITER_REFERRAL_FEE_BPS ?? 50,
-    ),
+    referralAccount: process.env.JUPITER_REFERRAL_ACCOUNT ?? "",
+    referralFeeBps: Number(process.env.JUPITER_REFERRAL_FEE_BPS ?? 0),
   },
 
 };
