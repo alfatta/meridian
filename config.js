@@ -110,6 +110,9 @@ export const config = {
     repeatDeployCooldownMinFeeEarnedPct: u.repeatDeployCooldownMinFeeEarnedPct ?? u.repeatDeployCooldownMinFeeYieldPct ?? 0,
     stopLossPct:           u.stopLossPct           ?? u.emergencyPriceDropPct ?? -50,
     takeProfitPct:         u.takeProfitPct         ?? u.takeProfitFeePct ?? 5,
+    stopLossCooldownHours: u.stopLossCooldownHours ?? 0,    // >0: pool + token cooldown after a stop-loss close
+    maxPositionAgeMinutes: u.maxPositionAgeMinutes ?? null, // stale exit: close after N minutes...
+    maxPositionAgePnlPct:  u.maxPositionAgePnlPct  ?? 0,    // ...if PnL is still below this %
     minFeePerTvl24h:       u.minFeePerTvl24h       ?? 7,
     minAgeBeforeYieldCheck: u.minAgeBeforeYieldCheck ?? 60, // minutes before low yield can trigger close
     minSolToOpen:          u.minSolToOpen          ?? 0.55,

@@ -163,6 +163,40 @@ export function getPerformanceHistory({ hours = 24, limit = 50 } = {}) {
   };
 }
 
+/**
+ * Expectancy of a set of closed positions. Win rate alone hides the classic
+ * "many small wins, rare large loss" profile; EV and payoff ratio expose it.
+ */
+export function computeEdge(records) {
+  const rows = (records || []).filter((r) => Number.isFinite(r?.pnl_pct));
+  if (rows.length === 0) return null;
+  const wins = rows.filter((r) => r.pnl_pct > 0);
+  const losses = rows.filter((r) => r.pnl_pct <= 0);
+  const mean = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
+  const round = (n) => Math.round(n * 100) / 100;
+  const avgWin = mean(wins.map((r) => r.pnl_pct));
+  const avgLoss = mean(losses.map((r) => r.pnl_pct));
+  const winRate = wins.length / rows.length;
+  const evPct = winRate * avgWin + (1 - winRate) * avgLoss;
+  const payoff = avgLoss < 0 ? avgWin / Math.abs(avgLoss) : null;
+  const usd = rows.map((r) => r.pnl_usd).filter(Number.isFinite);
+  return {
+    sample: rows.length,
+    win_rate_pct: round(winRate * 100),
+    avg_win_pct: round(avgWin),
+    avg_loss_pct: round(avgLoss),
+    payoff_ratio: payoff != null ? round(payoff) : null,
+    ev_pct: round(evPct),
+    ev_usd: usd.length ? round(mean(usd)) : null,
+    worst_loss_pct: round(Math.min(...rows.map((r) => r.pnl_pct))),
+    // Win rate needed to break even with the current average win/loss sizes.
+    breakeven_win_rate_pct: avgWin - avgLoss > 0 ? round((-avgLoss / (avgWin - avgLoss)) * 100) : null,
+    warning: evPct < 0
+      ? (winRate >= 0.5 ? "negative EV despite winning most trades: losses are too large relative to wins" : "negative EV")
+      : null,
+  };
+}
+
 export function getPerformanceSummary() {
   const data = load();
   const p = data.performance;
@@ -180,5 +214,6 @@ export function getPerformanceSummary() {
     avg_pnl_pct: Math.round(avgPnlPct * 100) / 100,
     avg_range_efficiency_pct: Math.round(avgRangeEfficiency * 10) / 10,
     win_rate_pct: Math.round((wins / p.length) * 100),
+    edge: computeEdge(p),
   };
 }

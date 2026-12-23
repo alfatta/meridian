@@ -16,6 +16,7 @@ import { withWalletLock } from "../standalone/transactions.js";
 import { getDeterministicCloseRule, computeBinsBelow } from "../exit-rules.js";
 import { formatCloseMessage } from "../telegram.js";
 import { verifySwapOrder } from "../tools/wallet.js";
+import { computeEdge } from "../performance.js";
 
 const options = {
   walletThreshold: 2,
@@ -309,6 +310,25 @@ console.log("\n[8] deterministic rules");
   const yieldPos = { pnl_pct: 0, active_bin: 100, upper_bin: 120, lower_bin: 50, fee_per_tvl_24h: 1, age_minutes: 90 };
   const m = { ...config.management, stopLossPct: -50, takeProfitPct: 1000, minFeePerTvl24h: 7 };
   check("low-yield rule respects configured minimum age", getDeterministicCloseRule(yieldPos, { ...m, minAgeBeforeYieldCheck: 120 }) === null && getDeterministicCloseRule(yieldPos, { ...m, minAgeBeforeYieldCheck: 60 })?.rule === 5);
+}
+
+// ─── Edge metrics and stale exit ─────────────────────────────────────────────
+{
+  // 9 wins of +5% and one -50% loss: 90% win rate, negative EV.
+  const rows = [...Array(9).fill({ pnl_pct: 5, pnl_usd: 1 }), { pnl_pct: -50, pnl_usd: -10 }];
+  const e = computeEdge(rows);
+  check("edge flags negative EV behind a high win rate", e.win_rate_pct === 90 && e.ev_pct < 0 && /losses are too large/.test(e.warning), JSON.stringify(e));
+  check("edge reports breakeven win rate", Math.abs(e.breakeven_win_rate_pct - 90.91) < 0.01 && e.payoff_ratio === 0.1);
+  check("edge of no data is null", computeEdge([]) === null);
+
+  const base = { pnl_pct: -1, active_bin: 100, upper_bin: 120, lower_bin: 50, fee_per_tvl_24h: 50, age_minutes: 200 };
+  const m = { ...config.management, stopLossPct: -50, takeProfitPct: 1000, minFeePerTvl24h: 7 };
+  check("stale exit is off by default", getDeterministicCloseRule(base, { ...m, maxPositionAgeMinutes: null }) === null);
+  check("stale exit closes an old losing position", getDeterministicCloseRule(base, { ...m, maxPositionAgeMinutes: 180, maxPositionAgePnlPct: 0 })?.rule === 6);
+  check("stale exit keeps a young or profitable position",
+    getDeterministicCloseRule({ ...base, age_minutes: 100 }, { ...m, maxPositionAgeMinutes: 180 }) === null &&
+    getDeterministicCloseRule({ ...base, pnl_pct: 2 }, { ...m, maxPositionAgeMinutes: 180, maxPositionAgePnlPct: 0 }) === null);
+  check("stale exit ignores unknown PnL", getDeterministicCloseRule({ ...base, pnl_pct: null }, { ...m, maxPositionAgeMinutes: 180 }) === null);
 }
 
 console.log(failed === 0 ? "\nALL TESTS PASSED" : `\n${failed} TEST(S) FAILED`);

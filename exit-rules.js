@@ -50,6 +50,17 @@ export function getDeterministicCloseRule(position, managementConfig) {
   ) {
     return { action: "CLOSE", rule: 5, reason: "low yield" };
   }
+  // Stale position: capital parked for too long without making progress.
+  const maxAge = Number(managementConfig.maxPositionAgeMinutes);
+  if (
+    managementConfig.maxPositionAgeMinutes != null &&
+    Number.isFinite(maxAge) && maxAge > 0 &&
+    !pnlSuspect && position.pnl_pct != null &&
+    position.age_minutes != null && position.age_minutes >= maxAge &&
+    position.pnl_pct < (managementConfig.maxPositionAgePnlPct ?? 0)
+  ) {
+    return { action: "CLOSE", rule: 6, reason: "stale position" };
+  }
   return null;
 }
 

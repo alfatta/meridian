@@ -176,6 +176,16 @@ export function recordPoolDeploy(poolAddress, deployData) {
     log("pool-memory", `Cooldown set for ${entry.name} until ${cooldownUntil} (low yield close)`);
   }
 
+  // Stop-loss cooldown: a pool/token that just hit the stop is likely still
+  // dumping; do not let the next wallet convergence buy straight back in.
+  const slCooldownHours = Number(config.management.stopLossCooldownHours ?? 0);
+  if (slCooldownHours > 0 && /stop[\s_-]*loss/i.test(String(deploy.close_reason || ""))) {
+    const reason = "stop loss";
+    const poolCooldownUntil = setPoolCooldown(entry, slCooldownHours, reason);
+    setBaseMintCooldown(db, entry.base_mint, slCooldownHours, reason);
+    log("pool-memory", `Cooldown set for ${entry.name}${entry.base_mint ? " and its token" : ""} until ${poolCooldownUntil} (stop loss)`);
+  }
+
   const oorTriggerCount = config.management.oorCooldownTriggerCount ?? 3;
   const oorCooldownHours = config.management.oorCooldownHours ?? 12;
   const recentDeploys = entry.deploys.slice(-oorTriggerCount);
