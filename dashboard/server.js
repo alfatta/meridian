@@ -6,15 +6,19 @@
 //   DASHBOARD_PASSWORD   required, >= 8 chars
 //   DASHBOARD_HOST       default 127.0.0.1 (put a TLS proxy in front for remote access)
 //   DASHBOARD_PORT       default 8787
-//   DASHBOARD_TRUST_PROXY=true   use X-Forwarded-For / -Proto from a local reverse proxy
+//   DASHBOARD_TRUST_PROXY=true   use CF-Connecting-IP / X-Forwarded-For / -Proto from a local reverse proxy
+//   DASHBOARD_STATE_DIR / MERIDIAN_STATE_DIR   where the bot's state lives
 
-import "../envcrypt.js";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAuth, readCookie, sessionCookie, COOKIE } from "./auth.js";
 import { buildSnapshot, FILES, todayLogFile, parseLogLine, tailLines } from "./snapshot.js";
+
+// Containers pass DASHBOARD_PASSWORD directly; only fall back to the bot's .env
+// (which also holds wallet secrets) when running from a plain checkout.
+if (!process.env.DASHBOARD_PASSWORD) await import("../envcrypt.js");
 
 const HOST = process.env.DASHBOARD_HOST || "127.0.0.1";
 const PORT = Number(process.env.DASHBOARD_PORT || 8787);
@@ -33,7 +37,9 @@ const SECURITY_HEADERS = {
 };
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".png": "image/png", ".ico": "image/x-icon", ".json": "application/json" };
 
-const clientId = req => (TRUST_PROXY && req.headers["x-forwarded-for"]?.split(",")[0].trim()) || req.socket.remoteAddress || "unknown";
+// Behind Cloudflare + Caddy the real client is in CF-Connecting-IP; X-Forwarded-For
+// is the fallback for a plain reverse proxy.
+const clientId = req => (TRUST_PROXY && (req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"]?.split(",")[0].trim())) || req.socket.remoteAddress || "unknown";
 const isSecure = req => req.socket.encrypted || (TRUST_PROXY && req.headers["x-forwarded-proto"] === "https");
 const authed = req => auth.verify(readCookie(req.headers.cookie, COOKIE));
 

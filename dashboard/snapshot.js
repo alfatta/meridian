@@ -7,7 +7,8 @@ import path from "node:path";
 import { repoPath } from "../repo-root.js";
 import { computeEdge } from "../performance.js";
 
-// DASHBOARD_STATE_DIR points at another checkout's state (defaults to this repo).
+// DASHBOARD_STATE_DIR points at another checkout's state; otherwise the bot's
+// state root (MERIDIAN_STATE_DIR or this repo).
 const stateDir = process.env.DASHBOARD_STATE_DIR;
 const statePath = name => (stateDir ? path.join(path.resolve(stateDir), name) : repoPath(name));
 
@@ -72,14 +73,19 @@ export function tailLines(file, maxLines = 300, maxBytes = 256 * 1024) {
   }
 }
 
-function daemonStatus(lockFile, logLines) {
-  let pid = null, running = false;
+// The daemon logs a heartbeat every minute. A fresh heartbeat is the liveness
+// signal; the lock-file pid only helps when both run in the same process space
+// (in separate containers the pid is not visible).
+const HEARTBEAT_FRESH_MS = 3 * 60_000;
+function daemonStatus(lockFile, logLines, now) {
+  let pid = null, pidAlive = false;
   if (fs.existsSync(lockFile)) {
     pid = Number(fs.readFileSync(lockFile, "utf8").trim()) || null;
-    try { if (pid) { process.kill(pid, 0); running = true; } } catch { running = false; }
+    try { if (pid) { process.kill(pid, 0); pidAlive = true; } } catch { pidAlive = false; }
   }
   const heartbeat = [...logLines].reverse().map(parseLogLine).find(l => l.category === "heartbeat");
-  return { running, pid, lastHeartbeatAt: heartbeat?.at ?? null, lastHeartbeat: heartbeat?.message ?? null };
+  const fresh = heartbeat?.at ? now.getTime() - Date.parse(heartbeat.at) < HEARTBEAT_FRESH_MS : false;
+  return { running: pidAlive || fresh, pid, lastHeartbeatAt: heartbeat?.at ?? null, lastHeartbeat: heartbeat?.message ?? null };
 }
 
 function settingsView(raw) {
@@ -182,7 +188,7 @@ export function buildSnapshot(files = FILES, now = new Date()) {
     generatedAt: now.getTime(),
     configStatus: cfg.status,
     settings,
-    daemon: daemonStatus(files.lock, logLines),
+    daemon: daemonStatus(files.lock, logLines, now),
     paper,
     signals: signalsView(files.monitor),
     live: liveView(files.lessons),

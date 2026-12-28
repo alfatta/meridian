@@ -1,0 +1,44 @@
+# Meridian on a VPS. Paths are on the host:
+#   /opt/meridian/src             code (synced by deploy/deploy.sh)
+#   /opt/meridian/data            config, .env, state, logs (MERIDIAN_STATE_DIR)
+#   /opt/meridian/dashboard.env   DASHBOARD_PASSWORD only
+#
+# The dashboard starts by default. The bot is behind the "bot" profile so it
+# only runs once /opt/meridian/data holds user-config.json, .env and wallets:
+#   docker compose -p meridian -f /opt/meridian/src/deploy/compose.yml --profile bot up -d
+
+name: meridian
+
+x-common: &common
+  build:
+    context: ..
+  image: meridian:latest
+  user: "${MERIDIAN_UID:-1000}:${MERIDIAN_GID:-1000}"
+  restart: unless-stopped
+  init: true
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  dashboard:
+    <<: *common
+    command: ["node", "dashboard/server.js"]
+    env_file: /opt/meridian/dashboard.env
+    environment:
+      DASHBOARD_HOST: 0.0.0.0
+      DASHBOARD_PORT: "8787"
+      DASHBOARD_TRUST_PROXY: "true"
+    volumes:
+      - /opt/meridian/data:/data:ro # read-only: the dashboard never writes state
+    ports:
+      - "127.0.0.1:8787:8787" # Caddy proxies meridian.evlm.lol here
+    mem_limit: 256m
+
+  bot:
+    <<: *common
+    profiles: ["bot"]
+    command: ["node", "index.js"]
+    volumes:
+      - /opt/meridian/data:/data
+    mem_limit: 768m

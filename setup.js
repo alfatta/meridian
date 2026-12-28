@@ -2,12 +2,12 @@
 import readline from 'node:readline/promises';
 import fs from 'node:fs';
 import { PublicKey } from '@solana/web3.js';
-import { repoPath } from './repo-root.js';
+import { codePath, repoPath } from './repo-root.js';
 
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 try {
   const file = repoPath('user-config.json');
-  const defaults = JSON.parse(fs.readFileSync(repoPath('user-config.example.json'), 'utf8'));
+  const defaults = JSON.parse(fs.readFileSync(codePath('user-config.example.json'), 'utf8'));
   const prior = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
   delete defaults._readme;
   const next = { ...defaults, ...prior };
