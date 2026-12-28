@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { REPO_ROOT } from '../repo-root.js';
 function check(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name.startsWith('.') || ['node_modules', 'logs'].includes(entry.name)) continue;
+    if (entry.name.startsWith('.') || ['node_modules', 'logs', 'dist'].includes(entry.name)) continue;
     const file = path.join(dir, entry.name);
     if (entry.isDirectory()) check(file);
     else if (/\.(?:js|cjs)$/.test(file)) {

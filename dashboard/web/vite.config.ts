@@ -1,0 +1,12 @@
+import path from "node:path"
+import tailwindcss from "@tailwindcss/vite"
+import react from "@vitejs/plugin-react"
+import { defineConfig } from "vite"
+
+// Dev: `npm run dev` here proxies /api to the dashboard server (npm run dashboard).
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+  resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
+  server: { proxy: { "/api": { target: "http://127.0.0.1:8787", changeOrigin: false } } },
+  build: { outDir: "dist", emptyOutDir: true },
+})

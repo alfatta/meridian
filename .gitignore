@@ -53,4 +53,7 @@ wallet-monitor-state.json
 wallet-monitor-state.json.tmp
 paper-positions.json
 paper-positions.json.tmp
+
+# Dashboard build output
+dashboard/web/dist/
 standalone.lock

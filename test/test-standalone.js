@@ -17,6 +17,8 @@ import { getDeterministicCloseRule, computeBinsBelow } from "../exit-rules.js";
 import { formatCloseMessage } from "../telegram.js";
 import { verifySwapOrder } from "../tools/wallet.js";
 import { computeEdge } from "../performance.js";
+import { createAuth, readCookie } from "../dashboard/auth.js";
+import { redact, parseLogLine, walletStats, equityCurve, buildSnapshot } from "../dashboard/snapshot.js";
 import { binWeights, buildBins, valueAt, openPaperPosition, markPaperPosition, closeRecord } from "../standalone/paper.js";
 
 const options = {
@@ -392,6 +394,50 @@ console.log("\n[8] deterministic rules");
   check("pumped far above range closes", rf.exit?.reason === "pumped far above range");
   const rec = closeRecord(far, rf.exit.reason, 120_000);
   check("close record carries PnL in SOL and USD", near(rec.pnl_sol, far.last.net_sol - 1, 1e-6) && rec.pnl_usd === Math.round(rec.pnl_sol * 100 * 100) / 100 && rec.minutes_held === 2);
+}
+
+// ─── Dashboard: auth and read-only snapshot ──────────────────────────────────
+{
+  let t = 1_000;
+  const auth = createAuth("correct-horse", { secret: Buffer.alloc(32, 7), now: () => t });
+  let weak = false;
+  try { createAuth("short"); } catch { weak = true; }
+  check("dashboard refuses a missing or short password", weak);
+  const { token } = auth.issue();
+  check("session token verifies, tampering fails", auth.verify(token) && !auth.verify(token.replace(/.$/, c => (c === "A" ? "B" : "A"))) && !auth.verify("123.abc") && !auth.verify(undefined));
+  check("cookie parser finds the session", readCookie(`a=1; meridian_session=${encodeURIComponent(token)}; b=2`) === token);
+  check("correct password logs in", auth.login("ip", "correct-horse").ok);
+  for (let i = 0; i < 4; i++) auth.login("ip2", "nope");
+  const fifth = auth.login("ip2", "nope");
+  const lockedEvenIfRight = auth.login("ip2", "correct-horse");
+  check("five failures lock the client out, even for the right password", !fifth.ok && fifth.retryAfterSec > 0 && !lockedEvenIfRight.ok);
+  check("other clients are not locked", auth.login("ip3", "correct-horse").ok);
+  t += 16 * 60_000;
+  check("lockout expires and sessions expire", auth.login("ip2", "correct-horse").ok && (t += 8 * 24 * 3600_000, !auth.verify(token)));
+
+  const leaked = redact("Computing PnL from RPC (https://mainnet.helius-rpc.com/?api-key=0123456789abcdef0123)... https://rpc.example.com/v2/abcdefghijklmnopqrstuvwxyz123456");
+  check("log redaction hides API keys", !leaked.includes("0123456789abcdef") && !leaked.includes("abcdefghijklmnop") && leaked.includes("api-key=***"));
+  const line = parseLogLine("[2026-12-28T01:02:03.000Z] [PAPER] Opened X-SOL");
+  check("log lines parse into time, category, message", line.at === "2026-12-28T01:02:03.000Z" && line.category === "paper" && line.message === "Opened X-SOL");
+
+  const trades = [
+    { closed_at: 2, pnl_sol: -0.1, pnl_pct: -10, wallets: ["A", "B"], pair: "P2" },
+    { closed_at: 1, pnl_sol: 0.05, pnl_pct: 5, wallets: ["A", "A"], pair: "P1" },
+  ];
+  const ws = walletStats(trades);
+  check("wallet attribution counts each trade once per wallet", ws.A.trades === 2 && ws.B.trades === 1 && Math.abs(ws.A.pnl_sol + 0.05) < 1e-9);
+  const eq = equityCurve(trades, 5);
+  check("equity curve is chronological and cumulative", eq[0].pair === "P1" && Math.abs(eq[1].balance - 4.95) < 1e-9);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "meridian-dash-"));
+  const f = name => path.join(dir, name);
+  fs.writeFileSync(f("user-config.json"), JSON.stringify({ shadowMode: true, stopLossPct: -15, walletKey: "SECRET", rpcUrl: "https://x/?api-key=SECRET" }));
+  fs.writeFileSync(f("paper-positions.json"), "{not json");
+  const snap = buildSnapshot({ userConfig: f("user-config.json"), monitor: f("none.json"), paper: f("paper-positions.json"), wallets: f("none2.json"), lessons: f("none3.json"), lock: f("none.lock") });
+  check("snapshot never exposes secrets from user-config", !JSON.stringify(snap).includes("SECRET") && snap.settings.stopLossPct === -15);
+  check("unreadable paper state is reported, not shown as empty", snap.paper.status === "error" && snap.paper.balance === null);
+  check("missing monitor state reads as missing", snap.signals.status === "missing");
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 console.log(failed === 0 ? "\nALL TESTS PASSED" : `\n${failed} TEST(S) FAILED`);

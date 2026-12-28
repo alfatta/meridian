@@ -7,7 +7,7 @@ import { REPO_ROOT } from '../repo-root.js';
 
 function sourceFiles(dir = REPO_ROOT) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
-    if (e.name.startsWith('.') || ['node_modules','logs','discord-listener','docs','test'].includes(e.name)) return [];
+    if (e.name.startsWith('.') || ['node_modules','logs','dist','discord-listener','docs','test'].includes(e.name)) return [];
     const file = path.join(dir, e.name);
     return e.isDirectory() ? sourceFiles(file) : file.endsWith('.js') ? [file] : [];
   });

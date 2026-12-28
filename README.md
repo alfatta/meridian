@@ -51,6 +51,18 @@ Swaps carry no Jupiter referral fee unless you set `JUPITER_REFERRAL_ACCOUNT` an
 
 To enable live trading, review your thresholds, wallet list, and shadow results, set `shadowMode` to `false`, remove any `DRY_RUN=true` override, and restart. Configuration edits take effect after restart.
 
+## Dashboard
+
+A read-only web dashboard (React + shadcn/ui, dark theme) shows paper and live results, open positions, signals, per-wallet attribution, settings, and the live log. It runs as its own process, only reads the bot's state files, and updates in real time over Server-Sent Events.
+
+```sh
+echo 'DASHBOARD_PASSWORD=choose-a-long-password' >> .env
+npm run dashboard:build   # once, and after UI changes
+npm run dashboard         # http://127.0.0.1:8787
+```
+
+It listens on localhost only. For remote access, keep it on localhost and put a TLS reverse proxy in front (for example Caddy), with `DASHBOARD_TRUST_PROXY=true`; or use an SSH tunnel: `ssh -L 8787:127.0.0.1:8787 your-server`. Sessions last 7 days and end when the dashboard restarts; five wrong passwords lock a client out for 15 minutes. `DASHBOARD_PORT`, `DASHBOARD_HOST`, and `DASHBOARD_STATE_DIR` (read another checkout's state) are optional. For UI development, run `npm run dashboard` and `npm run dashboard:dev` together.
+
 ## Commands
 
 ```sh
