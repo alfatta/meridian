@@ -23,7 +23,7 @@
   "walletSignalCooldownSec": 300,
   "maxPendingWalletTransactions": 1000,
   "walletGroups": {},
-  "rpcUrl": "https://pump.helius-rpc.com",
+  "rpcUrl": "",
   "monitorRpcUrl": "",
   "monitorWsUrl": "",
   "balanceRpcUrl": "",
@@ -86,6 +86,6 @@
   "pnlSource": "meteora",
   "pnlPollIntervalSec": 3,
   "pnlConfirmTicks": 2,
-  "pnlRpcUrl": "https://pump.helius-rpc.com",
+  "pnlRpcUrl": "",
   "pnlDepositCacheTtlSec": 300
 }

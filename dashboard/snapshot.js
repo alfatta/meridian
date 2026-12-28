@@ -124,7 +124,10 @@ export function equityCurve(closed, startSol) {
 function paperView(file, settings) {
   const r = readJson(file);
   const start = Number(settings.paperBalanceSol ?? 5);
-  if (r.status !== "ok") return { status: r.status, error: r.error ?? null, start_sol: start, open: [], closed: [], edge: null, balance: null, equity: [], wallets: {} };
+  // No file yet = no paper trade has opened: the book is the starting balance.
+  // An unreadable file is different and stays unknown.
+  const fresh = r.status === "missing" ? { realized_sol: 0, locked_sol: 0, available_sol: start, equity_sol: start } : null;
+  if (r.status !== "ok") return { status: r.status, error: r.error ?? null, start_sol: start, open: [], closed: [], edge: null, balance: fresh, equity: [], wallets: {} };
   const open = Object.values(r.data.open ?? {});
   const closed = Array.isArray(r.data.closed) ? r.data.closed : [];
   const realized = closed.reduce((s, t) => s + (t.pnl_sol ?? 0), 0);
