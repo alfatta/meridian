@@ -64,6 +64,16 @@ export const config = {
     maxPendingTransactions: u.maxPendingWalletTransactions ?? 1000,
     walletGroups: u.walletGroups ?? {},
   },
+  // ─── Paper trading (shadow mode only) ────
+  // Shadow proposals open simulated positions marked against live pool data.
+  paper: {
+    enabled:     u.paperTrading       ?? true,
+    balanceSol:  u.paperBalanceSol    ?? 5,     // virtual starting balance
+    markSec:     u.paperMarkSec       ?? 15,    // re-price interval
+    feeHaircut:  u.paperFeeHaircut    ?? 0.5,   // fraction of estimated fees credited
+    swapCostPct: u.paperSwapCostPct   ?? 1,     // cost of swapping the token side back at close
+    txCostSol:   u.paperTxCostSol     ?? 0.0005, // per transaction (open, close)
+  },
   // ─── Risk Limits ─────────────────────────
   risk: {
     maxPositions:    u.maxPositions    ?? 3,

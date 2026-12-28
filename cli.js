@@ -24,6 +24,7 @@ Commands:
   blacklist add --mint ADDRESS [--reason TEXT]
   blacklist remove --mint ADDRESS
   performance [--hours NUMBER]     Read local closed-position history
+  paper                            Paper-trading book (shadow mode): balance, EV, open/closed
   config                          Show non-secret strategy and threshold settings
   help
 
@@ -92,6 +93,7 @@ async function main() {
       if (!Number.isFinite(hours) || hours <= 0) throw new Error('--hours must be positive');
       return out({ summary: getPerformanceSummary(), recent: getPerformanceHistory({ hours }) });
     }
+    case 'paper': return out((await import('./standalone/paper.js')).paperSummary());
     case 'config': return out({ shadowMode: config.standalone.shadow, risk: config.risk, screening: config.screening, management: config.management, strategy: config.strategy, schedule: config.schedule });
     default: throw new Error(`Unknown command "${cmd}". Run meridian help. Legacy commands are archived on the legacy branch.`);
   }

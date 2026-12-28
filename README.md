@@ -41,6 +41,14 @@ Supported infrastructure overrides:
 
 Balances use standard RPC, including SPL Token and Token-2022. PnL defaults to Meteora portfolio and position APIs, with an on-chain fallback. Jupiter supplies prices, token data, and swaps. Telegram is notification-only; the previous agent chat and command menus are archived.
 
+### Paper trading
+
+In shadow mode, every proposal also opens a simulated position (`paperTrading`, on by default). It is sized from a virtual balance (`paperBalanceSol`), re-priced against live Meteora pool data every `paperMarkSec`, and closed by the same exit rules as live positions (stop loss, take profit, trailing, out-of-range, low yield, stale). `node cli.js paper` shows the book: balance, open positions, recent closes, and the edge block (EV, payoff ratio, breakeven win rate).
+
+The model splits SOL over the configured bins below the entry price using the strategy shape; bins the price has crossed are valued as tokens bought at the bin price. Fees are estimated from pool fees and your share of the active bin, multiplied by `paperFeeHaircut`; transaction cost (`paperTxCostSol`) and the swap back to SOL (`paperSwapCostPct`) are deducted. Results are estimates, stored separately in `paper-positions.json`, and never mix with live performance or pool cooldowns.
+
+Swaps carry no Jupiter referral fee unless you set `JUPITER_REFERRAL_ACCOUNT` and `JUPITER_REFERRAL_FEE_BPS`.
+
 To enable live trading, review your thresholds, wallet list, and shadow results, set `shadowMode` to `false`, remove any `DRY_RUN=true` override, and restart. Configuration edits take effect after restart.
 
 ## Commands
@@ -55,6 +63,7 @@ node cli.js pool --pool ADDRESS
 node cli.js manage --dry-run
 node cli.js close --position ADDRESS --dry-run
 node cli.js performance
+node cli.js paper
 ```
 
 `screen --mint` is read-only and never deploys. New entries are available only through wallet convergence. Manual close, claim, and swap operations remain available; run `help` for arguments. The CLI no longer writes skills into your home directory.

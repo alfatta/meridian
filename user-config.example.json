@@ -6,6 +6,12 @@
     "The previous LLM/server-driven implementation is archived on the local legacy branch."
   ],
   "shadowMode": true,
+  "paperTrading": true,
+  "paperBalanceSol": 5,
+  "paperMarkSec": 15,
+  "paperFeeHaircut": 0.5,
+  "paperSwapCostPct": 1,
+  "paperTxCostSol": 0.0005,
   "walletAddress": "",
   "walletThreshold": 2,
   "walletWindowSec": 120,

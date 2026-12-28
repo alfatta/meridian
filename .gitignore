@@ -51,4 +51,6 @@ discord-signals.json
 # Standalone monitor state and process lock
 wallet-monitor-state.json
 wallet-monitor-state.json.tmp
+paper-positions.json
+paper-positions.json.tmp
 standalone.lock

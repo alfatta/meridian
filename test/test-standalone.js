@@ -17,6 +17,7 @@ import { getDeterministicCloseRule, computeBinsBelow } from "../exit-rules.js";
 import { formatCloseMessage } from "../telegram.js";
 import { verifySwapOrder } from "../tools/wallet.js";
 import { computeEdge } from "../performance.js";
+import { binWeights, buildBins, valueAt, openPaperPosition, markPaperPosition, closeRecord } from "../standalone/paper.js";
 
 const options = {
   walletThreshold: 2,
@@ -329,6 +330,68 @@ console.log("\n[8] deterministic rules");
     getDeterministicCloseRule({ ...base, age_minutes: 100 }, { ...m, maxPositionAgeMinutes: 180 }) === null &&
     getDeterministicCloseRule({ ...base, pnl_pct: 2 }, { ...m, maxPositionAgeMinutes: 180, maxPositionAgePnlPct: 0 }) === null);
   check("stale exit ignores unknown PnL", getDeterministicCloseRule({ ...base, pnl_pct: null }, { ...m, maxPositionAgeMinutes: 180 }) === null);
+}
+
+// ─── Paper trading model ─────────────────────────────────────────────────────
+{
+  const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps * Math.max(1, Math.abs(b));
+  const w = binWeights(10, "bid_ask");
+  check("bin weights sum to 1 and bid_ask leans away from entry", near(w.reduce((s, x) => s + x, 0), 1) && w[9] > w[0]);
+  check("curve leans toward entry, spot is uniform", binWeights(10, "curve")[0] > binWeights(10, "curve")[9] && new Set(binWeights(4, "spot")).size === 1);
+
+  const bins = buildBins({ amountSol: 1, entryPrice: 1, binStep: 100, binsBelow: 69, shape: "spot" });
+  check("untouched range is worth its SOL", near(valueAt(bins, 1).valueSol, 1) && valueAt(bins, 1).tokens === 0);
+  const below = 0.4; // under every bin: fully converted to tokens
+  const allTokens = bins.reduce((s, b) => s + b.sol / b.price, 0) * below;
+  check("price under the range holds only tokens", near(valueAt(bins, below).valueSol, allTokens) && valueAt(bins, below).solSide === 0);
+  check("a drop through the range loses value", valueAt(bins, 0.7).valueSol < 1 && valueAt(bins, 0.7).valueSol > allTokens);
+
+  const p = { balanceSol: 5, markSec: 15, feeHaircut: 0.5, swapCostPct: 1, txCostSol: 0.0005, enabled: true };
+  const mgmt = { ...config.management, stopLossPct: -15, takeProfitPct: 1000, trailingTakeProfit: true, trailingTriggerPct: 3, trailingDropPct: 1.5,
+    outOfRangeBinsToClose: 10, outOfRangeWaitMinutes: 30, minFeePerTvl24h: 0, maxPositionAgeMinutes: null };
+  const pool = (price, extra = {}) => ({ pool_address: "POOL", name: "TEST-SOL", pool_price: price, dlmm_params: { bin_step: 100 },
+    token_y: { price: 100 }, active_tvl: 10_000, fee: 0, ...extra });
+  const open = (shape = "bid_ask") => openPaperPosition({ id: "t", mint: "MINT", pool: pool(1), amountSol: 1, binsBelow: 69, shape, now: 0, p });
+  const opts = now => ({ now, mgmt, p, timeframe: "5m" });
+
+  const flat = open();
+  const r0 = markPaperPosition(flat, pool(1), opts(60_000));
+  check("flat price without fees nets only the costs", r0.exit === null && near(flat.last.net_sol, 1 - 0.001) && flat.last.in_range);
+
+  const fees = open();
+  markPaperPosition(fees, pool(0.99, { fee: 1000 }), opts(5 * 60_000));
+  check("fees accrue while in range", fees.fees_sol > 0);
+  const oor = open();
+  markPaperPosition(oor, pool(1.5, { fee: 1000 }), opts(5 * 60_000));
+  check("no fees above the range", oor.fees_sol === 0 && oor.last.in_range === false);
+
+  // bid_ask keeps most SOL far below entry, so a 40% drop is buffered...
+  const buffered = open();
+  const rb = markPaperPosition(buffered, pool(0.6), opts(60_000));
+  check("bid_ask buffers a drop that is still inside the range", rb.exit === null && buffered.last.pnl_pct < 0 && buffered.last.pnl_pct > -15);
+  // ...but a dump through the whole range hits the stop.
+  const dump = open();
+  const rd = markPaperPosition(dump, pool(0.3), opts(60_000));
+  check("stop loss closes a dumped paper position", /stop loss/.test(rd.exit?.reason ?? ""), JSON.stringify(rd.view));
+
+  const trail = open("spot");
+  markPaperPosition(trail, pool(0.99, { fee: 100_000 }), opts(5 * 60_000));
+  const peak = trail.peak_pnl_pct;
+  const rt = markPaperPosition(trail, pool(0.75), opts(6 * 60_000));
+  check("trailing TP arms on a fee-driven peak and fires on the drop", peak >= 3 && trail.trailing_active && /trailing/.test(rt.exit?.reason ?? ""), `peak=${peak} now=${trail.last.pnl_pct}`);
+
+  const held = open();
+  const rn = markPaperPosition(held, pool(null), opts(60_000));
+  const y = open();
+  const ry = markPaperPosition(y, pool(1, { fee: 5 }), opts(60_000));
+  check("daily fee yield derives from fee and active TVL", near(ry.view.fee_per_tvl_24h, (5 / 10_000) * 100 * 288));
+  check("missing price never closes a paper position", rn.exit === null && rn.skipped);
+
+  const far = open();
+  const rf = markPaperPosition(far, pool(Math.pow(1.01, 15)), opts(60_000));
+  check("pumped far above range closes", rf.exit?.reason === "pumped far above range");
+  const rec = closeRecord(far, rf.exit.reason, 120_000);
+  check("close record carries PnL in SOL and USD", near(rec.pnl_sol, far.last.net_sol - 1, 1e-6) && rec.pnl_usd === Math.round(rec.pnl_sol * 100 * 100) / 100 && rec.minutes_held === 2);
 }
 
 console.log(failed === 0 ? "\nALL TESTS PASSED" : `\n${failed} TEST(S) FAILED`);
